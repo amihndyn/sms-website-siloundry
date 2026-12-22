@@ -2,37 +2,39 @@ import 'dotenv/config';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
-import { apiRouter } from './server/routes/api.js';
+import { createServer as createViteServer, type ViteDevServer } from 'vite';
+import { createApiApp } from './server/app.js';
 
-const PORT = Number(process.env.PORT) || 3000;
+function getArgValue(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && process.argv[idx + 1]) {
+    return process.argv[idx + 1];
+  }
+  const prefixed = process.argv.find((arg) => arg.startsWith(`${flag}=`));
+  if (prefixed) {
+    return prefixed.slice(flag.length + 1);
+  }
+  return undefined;
+}
+
+const cliPort = getArgValue('--port');
+const cliHost = getArgValue('--host');
+const PORT = Number(cliPort || process.env.PORT) || 3000;
+const HOST = cliHost || '0.0.0.0';
 const IS_PROD = process.env.NODE_ENV === 'production';
 
 async function startServer() {
-  const app = express();
-  app.set('trust proxy', 1);
-
-  // Security headers compatible with iframe preview
-  app.use((_req, res, next) => {
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-    next();
-  });
-
-  app.use(express.json({ limit: '6mb' }));
-  app.use(express.urlencoded({ extended: true, limit: '6mb' }));
-
-  // Mount SIM-LAUNDRY REST API
-  app.use('/api', apiRouter);
-
-  // Health probe
-  app.get('/healthz', (_req, res) => {
-    res.json({ status: 'ok', service: 'SIM-LAUNDRY SD Islam Al Ikhlas' });
-  });
+  const app = createApiApp();
+  let vite: ViteDevServer | undefined;
 
   if (!IS_PROD) {
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
+    vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        hmr: false,
+        ws: false,
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -49,8 +51,31 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SIM-LAUNDRY server running on http://0.0.0.0:${PORT}`);
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`SIM-LAUNDRY server ready at http://localhost:${PORT} (listening on http://${HOST}:${PORT})`);
+  });
+
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+
+  server.on('error', (err) => {
+    console.error(`SIM-LAUNDRY server failed to bind ${HOST}:${PORT}:`, err);
+    process.exit(1);
+  });
+
+  const shutdown = async () => {
+    server.close();
+    if (vite) {
+      await vite.close().catch(() => {});
+    }
+    process.exit(0);
+  };
+
+  process.once('SIGTERM', () => {
+    void shutdown();
+  });
+  process.once('SIGINT', () => {
+    void shutdown();
   });
 }
 

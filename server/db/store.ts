@@ -54,7 +54,9 @@ export interface DatabaseState {
   settings: SchoolSettingsRecord;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_DIR = process.env.VERCEL
+  ? path.join('/tmp', 'sim-laundry-data')
+  : path.resolve(process.cwd(), '.data');
 const DATA_FILE = path.join(DATA_DIR, 'sim-laundry-db.json');
 
 export const ROLE_LABELS: Record<RoleCode, string> = {
