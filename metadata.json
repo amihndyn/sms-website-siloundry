@@ -1,0 +1,6 @@
+{
+  "name": "SIM-LAUNDRY — SD Islam Al Ikhlas",
+  "description": "Sistem Informasi Manajemen Laundry Siswa dan Santri terintegrasi untuk SD Islam Al Ikhlas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

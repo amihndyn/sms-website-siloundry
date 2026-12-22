@@ -1,0 +1,535 @@
+// Prisma Schema for SIM-LAUNDRY — SD Islam Al Ikhlas
+// Target Database: Neon PostgreSQL (Pooled DATABASE_URL + Direct DIRECT_URL)
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum RoleCode {
+  ADMIN
+  PETUGAS
+  KASIR
+  ORANG_TUA
+}
+
+enum PricingMethod {
+  PER_KG
+  PER_ITEM
+}
+
+enum ServiceCategory {
+  KILOAN
+  SATUAN
+  KHUSUS
+}
+
+enum PaymentStatus {
+  BELUM_DIBAYAR
+  MENUNGGU_VERIFIKASI
+  DIBAYAR_SEBAGIAN
+  LUNAS
+  REFUND
+  DIBATALKAN
+}
+
+enum HandoverMethod {
+  AMBIL_SISWA
+  AMBIL_ORANG_TUA
+  ANTAR_KELAS
+  ANTAR_ASRAMA
+}
+
+enum ComplaintStatus {
+  PENGADUAN_BARU
+  SEDANG_DITINJAU
+  DALAM_PENANGANAN
+  SELESAI
+  DITOLAK
+}
+
+enum InventoryTxnType {
+  MASUK
+  KELUAR
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        RoleCode @unique
+  name        String
+  description String?
+  users       User[]
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@map("roles")
+}
+
+model User {
+  id                 String                 @id @default(uuid()) @db.Uuid
+  roleId             String                 @db.Uuid
+  role               Role                   @relation(fields: [roleId], references: [id])
+  fullName           String
+  email              String                 @unique
+  phone              String?
+  passwordHash       String
+  isActive           Boolean                @default(true)
+  deletedAt          DateTime?
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+  parent             Parent?
+  staff              LaundryStaff?
+  statusChanges      LaundryStatusHistory[]
+  paymentsRecorded   Payment[]              @relation("PaymentRecorder")
+  paymentVerifs      PaymentVerification[]
+  refundsProcessed   Refund[]
+  complaintHistories ComplaintHistory[]
+  notifications      Notification[]
+  auditLogs          AuditLog[]
+
+  @@index([email])
+  @@map("users")
+}
+
+model ClassRoom {
+  id           String    @id @default(uuid()) @db.Uuid
+  name         String
+  gradeLevel   Int
+  academicYear String
+  homeroom     String?
+  isActive     Boolean   @default(true)
+  students     Student[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@unique([name, academicYear])
+  @@map("classes")
+}
+
+model Student {
+  id           String          @id @default(uuid()) @db.Uuid
+  nis          String          @unique
+  fullName     String
+  photoUrl     String?
+  classId      String          @db.Uuid
+  classRoom    ClassRoom       @relation(fields: [classId], references: [id])
+  academicYear String
+  dormitory    String?
+  isActive     Boolean         @default(true)
+  deletedAt    DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  parents      ParentStudent[]
+  orders       LaundryOrder[]
+  complaints   Complaint[]
+  reviews      CustomerReview[]
+
+  @@index([nis])
+  @@index([fullName])
+  @@map("students")
+}
+
+model Parent {
+  id           String          @id @default(uuid()) @db.Uuid
+  userId       String?         @unique @db.Uuid
+  user         User?           @relation(fields: [userId], references: [id])
+  fullName     String
+  whatsapp     String
+  email        String?
+  address      String?
+  deletedAt    DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  children     ParentStudent[]
+
+  @@index([whatsapp])
+  @@map("parents")
+}
+
+model ParentStudent {
+  id        String   @id @default(uuid()) @db.Uuid
+  parentId  String   @db.Uuid
+  studentId String   @db.Uuid
+  relation  String   @default("Orang Tua")
+  parent    Parent   @relation(fields: [parentId], references: [id])
+  student   Student  @relation(fields: [studentId], references: [id])
+  createdAt DateTime @default(now())
+
+  @@unique([parentId, studentId])
+  @@map("parent_students")
+}
+
+model LaundryStaff {
+  id        String    @id @default(uuid()) @db.Uuid
+  staffCode String    @unique
+  userId    String    @unique @db.Uuid
+  user      User      @relation(fields: [userId], references: [id])
+  position  String
+  whatsapp  String
+  isActive  Boolean   @default(true)
+  deletedAt DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@map("laundry_staff")
+}
+
+model LaundryService {
+  id               String             @id @default(uuid()) @db.Uuid
+  code             String             @unique
+  name             String
+  category         ServiceCategory
+  pricingMethod    PricingMethod
+  unitPrice        Int
+  minWeightKg      Decimal            @default(1.0) @db.Decimal(6, 2)
+  estimatedHours   Int                @default(24)
+  surchargeAmount  Int                @default(0)
+  description      String?
+  isActive         Boolean            @default(true)
+  deletedAt        DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  priceHistories   ServicePrice[]
+  orderItems       LaundryOrderItem[]
+
+  @@index([category, isActive])
+  @@map("laundry_services")
+}
+
+model ServicePrice {
+  id             String         @id @default(uuid()) @db.Uuid
+  serviceId      String         @db.Uuid
+  service        LaundryService @relation(fields: [serviceId], references: [id])
+  unitPrice      Int
+  minWeightKg    Decimal        @db.Decimal(6, 2)
+  effectiveFrom  DateTime       @default(now())
+  effectiveUntil DateTime?
+  createdAt      DateTime       @default(now())
+
+  @@index([serviceId, effectiveFrom])
+  @@map("service_prices")
+}
+
+model LaundryStatus {
+  id             String                 @id @default(uuid()) @db.Uuid
+  code           String                 @unique
+  label          String
+  sequence       Int
+  isActive       Boolean                @default(true)
+  isTerminal     Boolean                @default(false)
+  orders         LaundryOrder[]
+  prevHistories  LaundryStatusHistory[] @relation("PrevStatus")
+  nextHistories  LaundryStatusHistory[] @relation("NextStatus")
+
+  @@index([sequence])
+  @@map("laundry_statuses")
+}
+
+model LaundryOrder {
+  id                     String                 @id @default(uuid()) @db.Uuid
+  orderNumber            String                 @unique
+  studentId              String                 @db.Uuid
+  student                Student                @relation(fields: [studentId], references: [id])
+  classNameSnapshot      String
+  academicYearSnapshot   String
+  statusId               String                 @db.Uuid
+  status                 LaundryStatus          @relation(fields: [statusId], references: [id])
+  paymentStatus          PaymentStatus          @default(BELUM_DIBAYAR)
+  receivedAt             DateTime               @default(now())
+  estimatedReadyAt       DateTime
+  completedAt            DateTime?
+  totalWeightKg          Decimal                @default(0) @db.Decimal(6, 2)
+  totalItemCount         Int                    @default(0)
+  subtotalAmount         Int
+  surchargeAmount        Int                    @default(0)
+  discountAmount         Int                    @default(0)
+  voucherCode            String?
+  totalAmount            Int
+  paidAmount             Int                    @default(0)
+  remainingAmount        Int
+  customerNotes          String?
+  staffNotes             String?
+  handoverMethod         HandoverMethod?
+  handoverRecipient      String?
+  handoverConfirmedAt    DateTime?
+  handoverStaffName      String?
+  handoverChecklistNotes String?
+  deletedAt              DateTime?
+  createdAt              DateTime               @default(now())
+  updatedAt              DateTime               @updatedAt
+  items                  LaundryOrderItem[]
+  conditions             LaundryItemCondition[]
+  statusHistories        LaundryStatusHistory[]
+  labels                 LaundryLabel[]
+  payments               Payment[]
+  refunds                Refund[]
+  complaints             Complaint[]
+  reviews                CustomerReview[]
+
+  @@index([orderNumber])
+  @@index([studentId, createdAt])
+  @@index([statusId])
+  @@index([paymentStatus])
+  @@map("laundry_orders")
+}
+
+model LaundryOrderItem {
+  id                    String         @id @default(uuid()) @db.Uuid
+  orderId               String         @db.Uuid
+  order                 LaundryOrder   @relation(fields: [orderId], references: [id])
+  serviceId             String         @db.Uuid
+  service               LaundryService @relation(fields: [serviceId], references: [id])
+  serviceNameSnapshot   String
+  pricingMethodSnapshot PricingMethod
+  unitPriceSnapshot     Int
+  minWeightSnapshot     Decimal        @default(0) @db.Decimal(6, 2)
+  quantity              Int            @default(1)
+  weightKg              Decimal        @default(0) @db.Decimal(6, 2)
+  itemName              String?
+  lineTotal             Int
+  notes                 String?
+  createdAt             DateTime       @default(now())
+
+  @@index([orderId])
+  @@map("laundry_order_items")
+}
+
+model LaundryItemCondition {
+  id             String       @id @default(uuid()) @db.Uuid
+  orderId        String       @db.Uuid
+  order          LaundryOrder @relation(fields: [orderId], references: [id])
+  itemCount      Int
+  colorSummary   String
+  initialState   String
+  visibleStains  String?
+  preExistingDmg String?
+  specialItems   String?
+  photoDataUrl   String?
+  createdAt      DateTime     @default(now())
+
+  @@map("laundry_item_conditions")
+}
+
+model LaundryStatusHistory {
+  id           String         @id @default(uuid()) @db.Uuid
+  orderId      String         @db.Uuid
+  order        LaundryOrder   @relation(fields: [orderId], references: [id])
+  prevStatusId String?        @db.Uuid
+  prevStatus   LaundryStatus? @relation("PrevStatus", fields: [prevStatusId], references: [id])
+  nextStatusId String         @db.Uuid
+  nextStatus   LaundryStatus  @relation("NextStatus", fields: [nextStatusId], references: [id])
+  changedById  String         @db.Uuid
+  changedBy    User           @relation(fields: [changedById], references: [id])
+  notes        String?
+  changedAt    DateTime       @default(now())
+
+  @@index([orderId, changedAt])
+  @@map("laundry_status_histories")
+}
+
+model LaundryLabel {
+  id          String       @id @default(uuid()) @db.Uuid
+  orderId     String       @db.Uuid
+  order       LaundryOrder @relation(fields: [orderId], references: [id])
+  labelType   String
+  labelCode   String       @unique
+  itemSummary String
+  printedAt   DateTime?
+  createdAt   DateTime     @default(now())
+
+  @@index([labelCode])
+  @@map("laundry_labels")
+}
+
+model PaymentMethodConfig {
+  id            String    @id @default(uuid()) @db.Uuid
+  code          String    @unique
+  name          String
+  accountNumber String?
+  accountHolder String?
+  isActive      Boolean   @default(true)
+  payments      Payment[]
+
+  @@map("payment_methods")
+}
+
+model Payment {
+  id              String                @id @default(uuid()) @db.Uuid
+  paymentNumber   String                @unique
+  orderId         String                @db.Uuid
+  order           LaundryOrder          @relation(fields: [orderId], references: [id])
+  methodId        String                @db.Uuid
+  method          PaymentMethodConfig   @relation(fields: [methodId], references: [id])
+  amount          Int
+  status          PaymentStatus
+  proofUrl        String?
+  referenceCode   String?
+  notes           String?
+  recordedById    String                @db.Uuid
+  recordedBy      User                  @relation("PaymentRecorder", fields: [recordedById], references: [id])
+  paidAt          DateTime              @default(now())
+  verifications   PaymentVerification[]
+
+  @@index([orderId])
+  @@map("payments")
+}
+
+model PaymentVerification {
+  id           String   @id @default(uuid()) @db.Uuid
+  paymentId    String   @db.Uuid
+  payment      Payment  @relation(fields: [paymentId], references: [id])
+  verifiedById String   @db.Uuid
+  verifiedBy   User     @relation(fields: [verifiedById], references: [id])
+  approved     Boolean
+  notes        String?
+  verifiedAt   DateTime @default(now())
+
+  @@map("payment_verifications")
+}
+
+model Refund {
+  id            String       @id @default(uuid()) @db.Uuid
+  orderId       String       @db.Uuid
+  order         LaundryOrder @relation(fields: [orderId], references: [id])
+  amount        Int
+  reason        String
+  processedById String       @db.Uuid
+  processedBy   User         @relation(fields: [processedById], references: [id])
+  refundedAt    DateTime     @default(now())
+
+  @@map("refunds")
+}
+
+model Complaint {
+  id          String             @id @default(uuid()) @db.Uuid
+  ticketCode  String             @unique
+  orderId     String             @db.Uuid
+  order       LaundryOrder       @relation(fields: [orderId], references: [id])
+  studentId   String             @db.Uuid
+  student     Student            @relation(fields: [studentId], references: [id])
+  category    String
+  description String
+  photoUrl    String?
+  status      ComplaintStatus    @default(PENGADUAN_BARU)
+  resolution  String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+  histories   ComplaintHistory[]
+
+  @@index([status])
+  @@map("complaints")
+}
+
+model ComplaintHistory {
+  id          String          @id @default(uuid()) @db.Uuid
+  complaintId String          @db.Uuid
+  complaint   Complaint       @relation(fields: [complaintId], references: [id])
+  status      ComplaintStatus
+  note        String
+  actorId     String          @db.Uuid
+  actor       User            @relation(fields: [actorId], references: [id])
+  createdAt   DateTime        @default(now())
+
+  @@map("complaint_histories")
+}
+
+model InventoryItem {
+  id           String                 @id @default(uuid()) @db.Uuid
+  name         String
+  category     String
+  stockQty     Decimal                @db.Decimal(10, 2)
+  unit         String
+  minStockQty  Decimal                @db.Decimal(10, 2)
+  lastBuyDate  DateTime
+  unitPrice    Int
+  supplier     String
+  isActive     Boolean                @default(true)
+  deletedAt    DateTime?
+  transactions InventoryTransaction[]
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  @@map("inventory_items")
+}
+
+model InventoryTransaction {
+  id        String           @id @default(uuid()) @db.Uuid
+  itemId    String           @db.Uuid
+  item      InventoryItem    @relation(fields: [itemId], references: [id])
+  type      InventoryTxnType
+  quantity  Decimal          @db.Decimal(10, 2)
+  notes     String?
+  actorName String
+  createdAt DateTime         @default(now())
+
+  @@map("inventory_transactions")
+}
+
+model Notification {
+  id             String   @id @default(uuid()) @db.Uuid
+  userId         String   @db.Uuid
+  user           User     @relation(fields: [userId], references: [id])
+  title          String
+  message        String
+  channel        String   @default("INTERNAL")
+  orderNumber    String?
+  isRead         Boolean  @default(false)
+  whatsappStatus String?
+  createdAt      DateTime @default(now())
+
+  @@index([userId, isRead])
+  @@map("notifications")
+}
+
+model CustomerReview {
+  id        String       @id @default(uuid()) @db.Uuid
+  orderId   String       @unique @db.Uuid
+  order     LaundryOrder @relation(fields: [orderId], references: [id])
+  studentId String       @db.Uuid
+  student   Student      @relation(fields: [studentId], references: [id])
+  rating    Int
+  comment   String
+  createdAt DateTime     @default(now())
+
+  @@map("customer_reviews")
+}
+
+model SchoolSetting {
+  id                  String   @id @default(uuid()) @db.Uuid
+  schoolName          String
+  unitName            String
+  address             String
+  contactPhone        String
+  contactEmail        String
+  operatingHours      String
+  dropOffSchedule     String
+  deliverySchedule    String
+  orderNumberPrefix   String   @default("LD")
+  minOrderAmount      Int      @default(10000)
+  inventoryEnabled    Boolean  @default(true)
+  emailNotifyEnabled  Boolean  @default(true)
+  updatedAt           DateTime @updatedAt
+
+  @@map("school_settings")
+}
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @db.Uuid
+  user       User?    @relation(fields: [userId], references: [id])
+  actorName  String
+  actorRole  String
+  action     String
+  entityType String
+  entityId   String
+  summary    String
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("audit_logs")
+}
